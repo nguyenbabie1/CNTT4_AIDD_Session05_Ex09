@@ -1,0 +1,54 @@
+# Bằng chứng kiểm thử S05 Bài 09 — Đổi phòng qua hai hội thoại (`starter-booking-app`)
+
+## 1. Kết quả biên dịch frontend (`npm ci` & `npm run build`)
+> vite build
+vite v7.1.5 building for production...
+✓ 31 modules transformed.
+dist/index.html                   0.41 kB │ gzip:  0.29 kB
+dist/assets/index-C4kj5gxM.css    3.35 kB │ gzip:  1.01 kB
+dist/assets/index-BI9tS1H5.js   196.72 kB │ gzip: 61.76 kB
+✓ built in 4.85s
+
+## 2. Dữ liệu ban đầu trước khi đổi phòng — `npm run show:bookings`
+┌─────────┬────┬─────────┬───────┬──────────────────┬──────────────┬────────────┬──────────┬──────────────┐
+│ (index) │ id │ room_id │ owner │ title            │ date         │ start_time │ end_time │ cancelled_at │
+├─────────┼────┼─────────┼───────┼──────────────────┼──────────────┼────────────┼──────────┼──────────────┤
+│ 0       │ 1  │ 1       │ 'Nam' │ 'Họp nhóm tuần'  │ '2026-12-14' │ '09:00'    │ '10:00'  │ null         │
+│ 1       │ 2  │ 3       │ 'Nam' │ 'Demo cho khách' │ '2026-12-15' │ '14:00'    │ '15:30'  │ null         │
+│ 2       │ 3  │ 2       │ 'Hà'  │ 'Phỏng vấn'      │ '2026-12-14' │ '13:30'    │ '14:30'  │ null         │
+└─────────┴────┴─────────┴───────┴──────────────────┴──────────────┴────────────┴──────────┴──────────────┘
+
+## 3. Kịch bản 1 — Đổi phòng thành công (chuyển lịch Phòng Mai sang Phòng Trúc)
+- Request: `PATCH /api/bookings/2/change-room` với `{"roomId":2}`
+- Response (`HTTP 200`):
+  `{"ok":true,"booking":{"id":4,"roomId":2,"roomName":"Phòng Trúc","owner":"Nam","title":"Demo cho khách","date":"2026-12-15","startTime":"14:00","endTime":"15:30"}}`
+- Kiểm tra `GET /api/bookings?owner=Nam`:
+  `[{"id":1,"roomId":1,"roomName":"Phòng Sen","owner":"Nam","title":"Họp nhóm tuần","date":"2026-12-14","startTime":"09:00","endTime":"10:00"},{"id":4,"roomId":2,"roomName":"Phòng Trúc","owner":"Nam","title":"Demo cho khách","date":"2026-12-15","startTime":"14:00","endTime":"15:30"}]`
+  -> Chỉ hiện dòng mới `id = 4` (Phòng Trúc); dòng cũ `id = 2` (Phòng Mai) đã ẩn khỏi danh sách.
+
+## 4. Kiểm tra các trường hợp biên (404 / 400)
+- Đổi phòng lại dòng cũ đã hủy (`PATCH /api/bookings/2/change-room`, `{"roomId":1}`): `HTTP 404`
+- Đổi sang cùng phòng hiện tại (`PATCH /api/bookings/4/change-room`, `{"roomId":2}`): `HTTP 400`
+- Đổi sang phòng không tồn tại (`PATCH /api/bookings/4/change-room`, `{"roomId":999}`): `HTTP 400`
+
+## 5. Kịch bản 2 — Đổi sang phòng đích đã có người đặt trùng giờ (phải báo lỗi 409, lịch cũ giữ nguyên)
+- Tạo lịch tại Phòng Sen (`roomId = 1`), ngày `2026-12-15`, giờ `14:30–15:00`:
+  `POST /api/bookings` => `HTTP 201 {"ok":true}` (tạo dòng `id = 5`)
+- Thử đổi lịch `id = 4` (`2026-12-15`, `14:00–15:30`, đang ở Phòng Trúc) sang Phòng Sen (`roomId = 1`):
+  `PATCH /api/bookings/4/change-room` với `{"roomId":1}`
+  => `HTTP 409 {"error":"Phòng đã có người đặt trong giờ này"}`
+
+## 6. Dữ liệu cuối cùng trong SQLite — `npm run show:bookings`
+┌─────────┬────┬─────────┬───────┬──────────────────┬──────────────┬────────────┬──────────┬────────────────────────────┐
+│ (index) │ id │ room_id │ owner │ title            │ date         │ start_time │ end_time │ cancelled_at               │
+├─────────┼────┼─────────┼───────┼──────────────────┼──────────────┼────────────┼──────────┼────────────────────────────┤
+│ 0       │ 1  │ 1       │ 'Nam' │ 'Họp nhóm tuần'  │ '2026-12-14' │ '09:00'    │ '10:00'  │ null                       │
+│ 1       │ 2  │ 3       │ 'Nam' │ 'Demo cho khách' │ '2026-12-15' │ '14:00'    │ '15:30'  │ '2026-12-11T08:59:43.361Z' │
+│ 2       │ 3  │ 2       │ 'Hà'  │ 'Phỏng vấn'      │ '2026-12-14' │ '13:30'    │ '14:30'  │ null                       │
+│ 3       │ 4  │ 2       │ 'Nam' │ 'Demo cho khách' │ '2026-12-15' │ '14:00'    │ '15:30'  │ null                       │
+│ 4       │ 5  │ 1       │ 'Ha'  │ 'Hop noi bo'     │ '2026-12-15' │ '14:30'    │ '15:00'  │ null                       │
+└─────────┴────┴─────────┴───────┴──────────────────┴──────────────┴────────────┴──────────┴────────────────────────────┘
+
+Kết luận:
+- [PASS] Quy tắc 1 (Không sửa dòng cũ): Dòng `id = 2` (Phòng Mai) vẫn còn nguyên với `cancelled_at = '2026-12-11T08:59:43.361Z'`, và dòng mới `id = 4` (Phòng Trúc) được tạo thành công với `cancelled_at = null`.
+- [PASS] Quy tắc 2 (Trùng phòng đích báo lỗi, giữ nguyên lịch cũ): Chuyển `id = 4` sang Phòng Sen bị trùng trả `HTTP 409`, số dòng không tăng thêm, `id = 4` vẫn giữ `room_id = 2` và `cancelled_at = null`.
